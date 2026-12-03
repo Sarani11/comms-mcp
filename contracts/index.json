@@ -8,6 +8,7 @@
     "create_event.schema.json",
     "block_out_of_office.schema.json",
     "create_task.schema.json",
-    "schedule_reminder.schema.json"
+    "schedule_reminder.schema.json",
+    "action_items_confirmed.schema.json"
   ]
 }

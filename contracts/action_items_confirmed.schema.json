@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ActionItemsConfirmed",
+  "type": "object",
+  "required": ["eventType", "meetingId", "confirmedBy", "confirmedAt", "actionItems"],
+  "properties": {
+    "eventType": {
+      "type": "string",
+      "const": "ActionItemsConfirmed"
+    },
+    "meetingId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confirmedBy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confirmedAt": {
+      "type": "string"
+    },
+    "actionItems": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["actionItemId", "ownerId", "title"],
+        "properties": {
+          "actionItemId": { "type": "string", "minLength": 1 },
+          "ownerId": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "dueDate": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
