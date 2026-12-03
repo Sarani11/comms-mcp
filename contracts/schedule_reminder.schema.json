@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "schedule_reminder",
+  "type": "object",
+  "required": ["employeeId", "type", "at"],
+  "properties": {
+    "employeeId": { "type": "string", "minLength": 1 },
+    "type": { "type": "string", "minLength": 1 },
+    "at": { "type": "string" }
+  },
+  "additionalProperties": false
+}

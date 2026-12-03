@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "create_task",
+  "type": "object",
+  "required": ["ownerId", "title", "sourceApp"],
+  "properties": {
+    "ownerId": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 5, "maxLength": 300 },
+    "dueDate": { "type": "string" },
+    "sourceApp": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

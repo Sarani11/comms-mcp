@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "block_out_of_office",
+  "type": "object",
+  "required": ["employeeId", "from", "to"],
+  "properties": {
+    "employeeId": { "type": "string", "minLength": 1 },
+    "from": { "type": "string" },
+    "to": { "type": "string" },
+    "reason": { "type": "string" }
+  },
+  "additionalProperties": false
+}

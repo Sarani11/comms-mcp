@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "create_event",
+  "type": "object",
+  "required": ["title", "attendees", "start", "end"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1 },
+    "attendees": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "start": { "type": "string" },
+    "end": { "type": "string" }
+  },
+  "additionalProperties": false
+}

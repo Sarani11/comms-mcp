@@ -1,0 +1,13 @@
+{
+  "server": "comms-mcp",
+  "owner": "Sarani",
+  "toolGroup": "Calendar & Tasks",
+  "version": "1.0.0",
+  "schemas": [
+    "find_free_slots.schema.json",
+    "create_event.schema.json",
+    "block_out_of_office.schema.json",
+    "create_task.schema.json",
+    "schedule_reminder.schema.json"
+  ]
+}

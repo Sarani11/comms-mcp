@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "find_free_slots",
+  "type": "object",
+  "required": ["attendees", "from", "to", "durationMin"],
+  "properties": {
+    "attendees": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1,
+      "maxItems": 5
+    },
+    "from": { "type": "string" },
+    "to": { "type": "string" },
+    "durationMin": {
+      "type": "integer",
+      "enum": [30, 45, 60, 90]
+    }
+  },
+  "additionalProperties": false
+}
