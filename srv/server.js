@@ -1,9 +1,20 @@
 // ---------- 1. LIBRARIES ----------
-const cds = require("@sap/cds");                    // CAP, gives us the web server
-const express = require("express");                 // used only to read the JSON body of a request
-const { z } = require("zod");                       // checks inputs against rules
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");   // the MCP server class
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js"); // lets MCP talk over HTTP
+const { z } = require("zod");                       // checks inputs against rules
+const { google } = require("googleapis");           // Google's official library, used to talk to Google Calendar
+const express = require("express");                 // used to read the JSON body of the request
+
+// Builds a Google Calendar client using the credentials stored in environment variables
+const getCalendar = () => {
+    
+    const auth = new google.auth.OAuth2(
+        process.env.GOOGLE_CLIENT_ID,               // from Google Cloud Console
+        process.env.GOOGLE_CLIENT_SECRET            // from Google Cloud Console
+    );
+    auth.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });  // lets us act as the calendar owner
+    return google.calendar({ version: "v3", auth });
+};
 
 // ---------- 2. SMALL HELPERS (used by all tools) ----------
 const ok = (data) => ({                             // builds a SUCCESS answer
@@ -32,6 +43,7 @@ const nextId = (prefix) => `${prefix}-${++counter}`;// makes ids like "task-1", 
 
 // ---------- 4. THE SERVER WITH YOUR 5 TOOLS ----------
 function createServer() {
+    //const db = await cds.connect.to("db");
     const server = new McpServer({ name: "comms-mcp", version: "1.0.0" });   // the server's name and version
 
     // ===== TOOL 1: block_out_of_office =====
@@ -81,7 +93,31 @@ function createServer() {
         },
         async ({ title, attendees, start, end }) => {
             if (new Date(end) <= new Date(start)) return fail("INVALID_INPUT", "end must be after start"); // end after start
-            return ok({ eventId: nextId("event"), title, attendees, start, end, link: "https://calendar.example.com/mock" });
+            try {
+                const calendar = getCalendar();                               // logged-in Google Calendar client
+                const timeZone = process.env.GOOGLE_TIMEZONE || "Asia/Kolkata"; // used when start/end have no +05:30 style offset
+                const result = await calendar.events.insert({
+                    calendarId: "primary",                                    // the calendar of the account that gave the refresh token
+                    sendUpdates: "all",                                       // email an invite to every attendee
+                    requestBody: {
+                        summary: title,                                       // event name
+                        start: { dateTime: start, timeZone },
+                        end: { dateTime: end, timeZone },
+                        attendees: attendees.map((email) => ({ email }))      // [{ email: "a@x.com" }, ...]
+                    }
+                });
+                return ok({
+                    eventId: result.data.id,                                  // real Google event id
+                    title,
+                    attendees,
+                    start,
+                    end,
+                    link: result.data.htmlLink                                // real link to the event in Google Calendar
+                });
+            } catch (error) {
+                console.error("Google Calendar error:", error);               // print the problem in the terminal
+                return fail("GOOGLE_ERROR", error.message || "Could not create the calendar event");
+            }
         }
     );
 
@@ -127,35 +163,83 @@ function createServer() {
     return server;                                                            // give back the finished server
 }
 
-// ---------- 5. WEB ADDRESSES (same pattern as your teammate's code) ----------
+// ---------- 5. WEB ADDRESSES (same structure as the reference code) ----------
 cds.on("bootstrap", (app) => {                                                // runs once CAP's web server is ready
-    app.get("/health", (req, res) => {                                        // GET /health = "are you alive?"
-        res.json({ status: "healthy", service: "comms-mcp", timestamp: new Date().toISOString() });
+    app.get("/health", (req, res) => {                                            // GET /health = "are you alive?"
+        res.json({
+            status: "healthy",
+            service: "comms-mcp",
+            timestamp: new Date().toISOString()
+        });
     });
 
-    app.post("/mcp", express.json(), async (req, res) => {                    // POST /mcp = where tools are called
-        const server = createServer();                                        // a fresh server for each request
-        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined }); // no session needed
+    app.get("/", (req, res) => {                                                  // GET / = quick info page
+        res.json({
+            service: "comms-mcp",
+            status: "running",
+            endpoints: {
+                health: "/health (GET)",
+                mcp: "/mcp (POST)"
+            },
+            message: "POST MCP JSON-RPC requests to /mcp endpoint"
+        });
+    });
+
+    app.post("/mcp", express.json(), async (req, res) => {                                        // POST /mcp = where tools are called
+        const server = createServer();                                            // a fresh server for each request
+        const transport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined                                         // no session needed
+        });
+
         try {
-            await server.connect(transport);                                  // join the server and the HTTP channel
-            await transport.handleRequest(req, res, req.body);                // read the request and send the answer
-            res.on("close", () => {                                           // when the answer is sent, clean up
-                transport.close().catch(() => {});
-                server.close().catch(() => {});
+            await server.connect(transport);                                      // join the server and the HTTP channel
+            await transport.handleRequest(req, res, req.body);                    // read the request and send the answer
+
+            res.on("close", () => {                                               // when the answer is sent, clean up
+                transport.close().catch((closeError) => {
+                    console.error("Error closing transport:", closeError);
+                });
+                server.close().catch((closeError) => {
+                    console.error("Error closing server:", closeError);
+                });
             });
         } catch (error) {
-            console.error("Error handling MCP request:", error);              // print the problem in the terminal
+            console.error("Error handling MCP request:", error);                  // print the problem in the terminal
+
             if (!res.headersSent) {
-                res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: error.message || "Internal error" }, id: null });
+                res.status(500).json({
+                    jsonrpc: "2.0",
+                    error: {
+                        code: -32603,
+                        message: error.message || "Internal error"
+                    },
+                    id: null
+                });
             }
         }
     });
 
-    const notAllowed = (req, res) => {                                        // GET or DELETE on /mcp are not allowed
-        res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
-    };
-    app.get("/mcp", notAllowed);
-    app.delete("/mcp", notAllowed);
+    app.get("/mcp", (req, res) => {                                               // GET on /mcp is not allowed
+        res.status(405).json({
+            jsonrpc: "2.0",
+            error: {
+                code: -32000,
+                message: "Method not allowed."
+            },
+            id: null
+        });
+    });
+
+    app.delete("/mcp", (req, res) => {                                            // DELETE on /mcp is not allowed
+        res.status(405).json({
+            jsonrpc: "2.0",
+            error: {
+                code: -32000,
+                message: "Method not allowed."
+            },
+            id: null
+        });
+    });
 });
 
 module.exports = cds.server;                                                  // hands control to CAP so it starts the server

@@ -1,0 +1,4 @@
+service SchemaService @(path:'/schema') {
+   
+}
+ 
