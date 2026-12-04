@@ -1,67 +1,63 @@
-// ---------- 1. LIBRARIES ----------
-const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");   // the MCP server class
-const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js"); // lets MCP talk over HTTP
-const { z } = require("zod");                       // checks inputs against rules
-const { google } = require("googleapis");           // Google's official library, used to talk to Google Calendar
-const express = require("express");                 // used to read the JSON body of the request
+const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
+const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
+const { z } = require("zod");
+const { google } = require("googleapis");
 
 // Builds a Google Calendar client using the credentials stored in environment variables
 const getCalendar = () => {
-    
     const auth = new google.auth.OAuth2(
-        process.env.GOOGLE_CLIENT_ID,               // from Google Cloud Console
-        process.env.GOOGLE_CLIENT_SECRET            // from Google Cloud Console
+        process.env.GOOGLE_CLIENT_ID,
+        process.env.GOOGLE_CLIENT_SECRET
     );
-    auth.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });  // lets us act as the calendar owner
+    auth.setCredentials({ refresh_token: process.env.GOOGLE_REFRESH_TOKEN });
     return google.calendar({ version: "v3", auth });
 };
 
 // ---------- 2. SMALL HELPERS (used by all tools) ----------
-const ok = (data) => ({                             // builds a SUCCESS answer
+const ok = (data) => ({
     content: [{ type: "text", text: JSON.stringify(data, null, 2) }]
 });
 
-const fail = (code, message) => ({                  // builds an ERROR answer in the team format { code, message }
+const fail = (code, message) => ({
     isError: true,
     content: [{ type: "text", text: JSON.stringify({ code, message }) }]
 });
 
-const dateRule = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");  // a date must look like 2026-12-04
+const dateRule = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
-const isWeekend = (d) => {                          // true if the date is a Saturday or Sunday
-    const day = new Date(d + "T00:00:00Z").getUTCDay();   // 0 = Sunday, 6 = Saturday
+const isWeekend = (d) => {
+    const day = new Date(d + "T00:00:00Z").getUTCDay();
     return day === 0 || day === 6;
 };
 
-const daysBetween = (a, b) =>                       // number of days from date a to date b
+const daysBetween = (a, b) =>
     (new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000;
 
 // ---------- 3. MOCK MEMORY (fake data lives here until the real Google code) ----------
-const blocks = new Map();                           // remembers out-of-office blocks, so repeated calls create only one
-let counter = 0;                                    // gives each fake item a number
-const nextId = (prefix) => `${prefix}-${++counter}`;// makes ids like "task-1", "event-2"
+const blocks = new Map();
+let counter = 0;
+const nextId = (prefix) => `${prefix}-${++counter}`;
 
 // ---------- 4. THE SERVER WITH YOUR 5 TOOLS ----------
 function createServer() {
-    //const db = await cds.connect.to("db");
-    const server = new McpServer({ name: "comms-mcp", version: "1.0.0" });   // the server's name and version
+    const server = new McpServer({ name: "comms-mcp", version: "1.0.0" });
 
     // ===== TOOL 1: block_out_of_office =====
     server.tool(
-        "block_out_of_office",                                                // tool name (must match the contract)
-        "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.", // description the AI reads
-        {                                                                     // inputs
-            employeeId: z.string(),                                           // required
-            from: dateRule,                                                   // required, YYYY-MM-DD
-            to: dateRule,                                                     // required, YYYY-MM-DD
-            reason: z.string().max(250).optional()                            // optional, up to 250 characters
+        "block_out_of_office",
+        "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.",
+        {
+            employeeId: z.string(),
+            from: dateRule,
+            to: dateRule,
+            reason: z.string().max(250).optional()
         },
-        async ({ employeeId, from, to }) => {                                 // what the tool does when called
-            if (from > to) return fail("INVALID_RANGE", "from must be on or before to");  // wrong dates
-            const key = `${employeeId}|${from}|${to}`;                        // a unique key for this employee + dates
-            const existed = blocks.has(key);                                  // was it blocked before?
-            if (!existed) blocks.set(key, nextId("block"));                   // if new, store it (this makes it idempotent)
-            return ok({ blockId: blocks.get(key), employeeId, from, to, created: !existed }); // created=false on the 2nd call
+        async ({ employeeId, from, to }) => {
+            if (from > to) return fail("INVALID_RANGE", "from must be on or before to");
+            const key = `${employeeId}|${from}|${to}`;
+            const existed = blocks.has(key);
+            if (!existed) blocks.set(key, nextId("block"));
+            return ok({ blockId: blocks.get(key), employeeId, from, to, created: !existed });
         }
     );
 
@@ -70,13 +66,13 @@ function createServer() {
         "create_task",
         "Creates a task for an owner. Title 5-300 characters. Due date must be a working day.",
         {
-            ownerId: z.string(),                                              // who the task is for
-            title: z.string().min(5).max(300),                                // 5 to 300 characters
-            dueDate: dateRule.optional(),                                     // optional deadline
-            sourceApp: z.string()                                             // which app asked, e.g. "meeting-to-action"
+            ownerId: z.string(),
+            title: z.string().min(5).max(300),
+            dueDate: dateRule.optional(),
+            sourceApp: z.string()
         },
         async ({ ownerId, title, dueDate, sourceApp }) => {
-            if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day"); // weekend not allowed
+            if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
             return ok({ taskId: nextId("task"), ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
         }
     );
@@ -86,36 +82,36 @@ function createServer() {
         "create_event",
         "Books a calendar event and invites the attendees.",
         {
-            title: z.string().min(1),                                         // event name
-            attendees: z.array(z.string()).min(1),                            // list of email addresses, at least one
-            start: z.string(),                                                // start date and time, ISO format
-            end: z.string()                                                   // end date and time, ISO format
+            title: z.string().min(1),
+            attendees: z.array(z.string()).min(1),
+            start: z.string(),
+            end: z.string()
         },
         async ({ title, attendees, start, end }) => {
-            if (new Date(end) <= new Date(start)) return fail("INVALID_INPUT", "end must be after start"); // end after start
+            if (new Date(end) <= new Date(start)) return fail("INVALID_INPUT", "end must be after start");
             try {
-                const calendar = getCalendar();                               // logged-in Google Calendar client
-                const timeZone = process.env.GOOGLE_TIMEZONE || "Asia/Kolkata"; // used when start/end have no +05:30 style offset
+                const calendar = getCalendar();
+                const timeZone = process.env.GOOGLE_TIMEZONE || "Asia/Kolkata";
                 const result = await calendar.events.insert({
-                    calendarId: "primary",                                    // the calendar of the account that gave the refresh token
-                    sendUpdates: "all",                                       // email an invite to every attendee
+                    calendarId: "primary",
+                    sendUpdates: "all",
                     requestBody: {
-                        summary: title,                                       // event name
+                        summary: title,
                         start: { dateTime: start, timeZone },
                         end: { dateTime: end, timeZone },
-                        attendees: attendees.map((email) => ({ email }))      // [{ email: "a@x.com" }, ...]
+                        attendees: attendees.map((email) => ({ email }))
                     }
                 });
                 return ok({
-                    eventId: result.data.id,                                  // real Google event id
+                    eventId: result.data.id,
                     title,
                     attendees,
                     start,
                     end,
-                    link: result.data.htmlLink                                // real link to the event in Google Calendar
+                    link: result.data.htmlLink
                 });
             } catch (error) {
-                console.error("Google Calendar error:", error);               // print the problem in the terminal
+                console.error("Google Calendar error:", error);
                 return fail("GOOGLE_ERROR", error.message || "Could not create the calendar event");
             }
         }
@@ -126,18 +122,18 @@ function createServer() {
         "find_free_slots",
         "Finds free time slots for 1 to 5 people within a date range of up to 14 days.",
         {
-            attendees: z.array(z.string()).min(1).max(5),                     // 1 to 5 people
+            attendees: z.array(z.string()).min(1).max(5),
             from: dateRule,
             to: dateRule,
-            durationMin: z.number().int().positive()                          // meeting length in minutes
+            durationMin: z.number().int().positive()
         },
         async ({ attendees, from, to, durationMin }) => {
             if (from > to || daysBetween(from, to) > 14) return fail("INVALID_RANGE", "range must be 14 days or less, and from <= to");
-            const slots = [];                                                 // the fake free slots
-            for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {   // walk through each day, stop at 3 slots
+            const slots = [];
+            for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
                 const d = new Date(new Date(from + "T00:00:00Z").getTime() + i * 86400000).toISOString().slice(0, 10);
-                if (isWeekend(d)) continue;                                   // skip weekends
-                const endHour = 10 + Math.ceil(durationMin / 60);             // rough end time
+                if (isWeekend(d)) continue;
+                const endHour = 10 + Math.ceil(durationMin / 60);
                 slots.push({ start: `${d}T10:00:00+05:30`, end: `${d}T${String(endHour).padStart(2, "0")}:00:00+05:30` });
             }
             if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
@@ -151,8 +147,8 @@ function createServer() {
         "Schedules a reminder for an employee. The time must be in the future.",
         {
             employeeId: z.string(),
-            type: z.string(),                                                 // e.g. "task_due"
-            at: z.string()                                                    // when to remind, ISO date and time
+            type: z.string(),
+            at: z.string()
         },
         async ({ employeeId, type, at }) => {
             if (new Date(at) <= new Date()) return fail("INVALID_INPUT", "at must be in the future");
@@ -160,12 +156,12 @@ function createServer() {
         }
     );
 
-    return server;                                                            // give back the finished server
+    return server;
 }
 
-// ---------- 5. WEB ADDRESSES (same structure as the reference code) ----------
-cds.on("bootstrap", (app) => {                                                // runs once CAP's web server is ready
-    app.get("/health", (req, res) => {                                            // GET /health = "are you alive?"
+// ---------- 5. WEB ADDRESSES ----------
+cds.on("bootstrap", (app) => {
+    app.get("/health", (req, res) => {
         res.json({
             status: "healthy",
             service: "comms-mcp",
@@ -173,7 +169,7 @@ cds.on("bootstrap", (app) => {                                                //
         });
     });
 
-    app.get("/", (req, res) => {                                                  // GET / = quick info page
+    app.get("/", (req, res) => {
         res.json({
             service: "comms-mcp",
             status: "running",
@@ -185,17 +181,17 @@ cds.on("bootstrap", (app) => {                                                //
         });
     });
 
-    app.post("/mcp", express.json(), async (req, res) => {                                        // POST /mcp = where tools are called
-        const server = createServer();                                            // a fresh server for each request
+    app.post("/mcp", async (req, res) => {
+        const server = createServer();
         const transport = new StreamableHTTPServerTransport({
-            sessionIdGenerator: undefined                                         // no session needed
+            sessionIdGenerator: undefined
         });
 
         try {
-            await server.connect(transport);                                      // join the server and the HTTP channel
-            await transport.handleRequest(req, res, req.body);                    // read the request and send the answer
+            await server.connect(transport);
+            await transport.handleRequest(req, res, req.body);
 
-            res.on("close", () => {                                               // when the answer is sent, clean up
+            res.on("close", () => {
                 transport.close().catch((closeError) => {
                     console.error("Error closing transport:", closeError);
                 });
@@ -204,7 +200,7 @@ cds.on("bootstrap", (app) => {                                                //
                 });
             });
         } catch (error) {
-            console.error("Error handling MCP request:", error);                  // print the problem in the terminal
+            console.error("Error handling MCP request:", error);
 
             if (!res.headersSent) {
                 res.status(500).json({
@@ -219,7 +215,7 @@ cds.on("bootstrap", (app) => {                                                //
         }
     });
 
-    app.get("/mcp", (req, res) => {                                               // GET on /mcp is not allowed
+    app.get("/mcp", (req, res) => {
         res.status(405).json({
             jsonrpc: "2.0",
             error: {
@@ -230,7 +226,7 @@ cds.on("bootstrap", (app) => {                                                //
         });
     });
 
-    app.delete("/mcp", (req, res) => {                                            // DELETE on /mcp is not allowed
+    app.delete("/mcp", (req, res) => {
         res.status(405).json({
             jsonrpc: "2.0",
             error: {
@@ -242,4 +238,4 @@ cds.on("bootstrap", (app) => {                                                //
     });
 });
 
-module.exports = cds.server;                                                  // hands control to CAP so it starts the server
+module.exports = cds.server;

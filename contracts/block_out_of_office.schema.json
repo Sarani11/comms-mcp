@@ -1,13 +1,31 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "block_out_of_office",
-  "type": "object",
-  "required": ["employeeId", "from", "to"],
-  "properties": {
-    "employeeId": { "type": "string", "minLength": 1 },
-    "from": { "type": "string" },
-    "to": { "type": "string" },
-    "reason": { "type": "string" }
+  "name": "block_out_of_office",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Sarani",
+  "description": "Blocks an employee's dates as busy (Out of office) in Google Calendar. Calling it twice with the same employee and dates creates only one block.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "employeeId": { "type": "string", "pattern": "^EMP\\d{5}$" },
+      "from":       { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+      "to":         { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+      "reason":     { "type": "string", "maxLength": 250 }
+    },
+    "required": ["employeeId", "from", "to"],
+    "additionalProperties": false
   },
-  "additionalProperties": false
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "blockId":    { "type": "string" },
+      "employeeId": { "type": "string" },
+      "from":       { "type": "string" },
+      "to":         { "type": "string" },
+      "created":    { "type": "boolean" }
+    },
+    "required": ["blockId", "employeeId", "from", "to", "created"]
+  },
+  "errors": ["INVALID_RANGE", "INVALID_INPUT"]
 }

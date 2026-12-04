@@ -1,12 +1,29 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "schedule_reminder",
-  "type": "object",
-  "required": ["employeeId", "type", "at"],
-  "properties": {
-    "employeeId": { "type": "string", "minLength": 1 },
-    "type": { "type": "string", "minLength": 1 },
-    "at": { "type": "string" }
+  "name": "schedule_reminder",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Sarani",
+  "description": "Schedules a reminder for an employee. The time must be in the future.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "employeeId": { "type": "string", "minLength": 1 },
+      "type":       { "type": "string", "minLength": 1 },
+      "at":         { "type": "string" }
+    },
+    "required": ["employeeId", "type", "at"],
+    "additionalProperties": false
   },
-  "additionalProperties": false
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "reminderId": { "type": "string" },
+      "employeeId": { "type": "string" },
+      "type":       { "type": "string" },
+      "at":         { "type": "string" }
+    },
+    "required": ["reminderId", "employeeId", "type", "at"]
+  },
+  "errors": ["INVALID_INPUT"]
 }
