@@ -2,6 +2,7 @@ const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { z } = require("zod");
 const { google } = require("googleapis");
+const EMPLOYEES = require("./employees"); //hardcoded employee data for testing
 
 // Builds a Google Calendar client using the credentials stored in environment variables
 const getCalendar = () => {
@@ -43,39 +44,123 @@ function createServer() {
     const server = new McpServer({ name: "comms-mcp", version: "1.0.0" });
 
     // ===== TOOL 1: block_out_of_office =====
-    server.tool(
-        "block_out_of_office",
-        "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.",
-        {
-            employeeId: z.string(),
-            from: dateRule,
-            to: dateRule,
-            reason: z.string().max(250).optional()
-        },
-        async ({ employeeId, from, to }) => {
-            if (from > to) return fail("INVALID_RANGE", "from must be on or before to");
-            const key = `${employeeId}|${from}|${to}`;
-            const existed = blocks.has(key);
-            if (!existed) blocks.set(key, nextId("block"));
-            return ok({ blockId: blocks.get(key), employeeId, from, to, created: !existed });
+    // server.tool(
+    //     "block_out_of_office",
+    //     "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.",
+    //     {
+    //         employeeId: z.string(),
+    //         from: dateRule,
+    //         to: dateRule,
+    //         reason: z.string().max(250).optional()
+    //     },
+    //     async ({ employeeId, from, to }) => {
+    //         if (from > to) return fail("INVALID_RANGE", "from must be on or before to");
+    //         const key = `${employeeId}|${from}|${to}`;
+    //         const existed = blocks.has(key);
+    //         if (!existed) blocks.set(key, nextId("block"));
+    //         return ok({ blockId: blocks.get(key), employeeId, from, to, created: !existed });
+    //     }
+    // );
+       server.tool(
+    "block_out_of_office",
+    "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.",
+    {
+        employeeId: z.string(),
+        from: dateRule,
+        to: dateRule,
+        reason: z.string().max(250).optional()
+    },
+    async ({ employeeId, from, to, reason }) => {
+        if (from > to) return fail("INVALID_RANGE", "from must be on or before to");
+        try {
+            const calendar = getCalendar();
+            const person = EMPLOYEES[employeeId];
+            if (!person) return fail("NOT_FOUND", "Employee not found");
+                const calendarId = person.email;
+            const key = `${employeeId}_${from}_${to}`;
+
+            // 1. Already blocked? Then do nothing (idempotent)
+            const existing = await calendar.events.list({
+                calendarId,
+                privateExtendedProperty: `oooKey=${key}`,
+                maxResults: 1
+            });
+            if (existing.data.items && existing.data.items.length > 0) {
+                return ok({ blockId: existing.data.items[0].id, employeeId, from, to, created: false });
+            }
+
+            // 2. For all-day events Google treats the end date as exclusive, so add 1 day
+            const endDate = new Date(to + "T00:00:00Z");
+            endDate.setUTCDate(endDate.getUTCDate() + 1);
+            const endStr = endDate.toISOString().slice(0, 10);
+
+            // 3. Create the all-day "Out of office" event
+            const result = await calendar.events.insert({
+                calendarId,
+                requestBody: {
+                    summary: "Out of office",
+                    description: reason || undefined,
+                    transparency: "opaque",
+                    start: { date: from },
+                    end: { date: endStr },
+                    extendedProperties: { private: { oooKey: key } }
+                }
+            });
+            return ok({ blockId: result.data.id, employeeId, from, to, created: true });
+        } catch (error) {
+            console.error("Google Calendar error:", error);
+            return fail("GOOGLE_ERROR", error.message || "Could not block the dates");
         }
-    );
+    }
+);
 
     // ===== TOOL 2: create_task =====
-    server.tool(
-        "create_task",
-        "Creates a task for an owner. Title 5-300 characters. Due date must be a working day.",
-        {
-            ownerId: z.string(),
-            title: z.string().min(5).max(300),
-            dueDate: dateRule.optional(),
-            sourceApp: z.string()
-        },
-        async ({ ownerId, title, dueDate, sourceApp }) => {
-            if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
-            return ok({ taskId: nextId("task"), ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
+    // server.tool(
+    //     "create_task",
+    //     "Creates a task for an owner. Title 5-300 characters. Due date must be a working day.",
+    //     {
+    //         ownerId: z.string(),
+    //         title: z.string().min(5).max(300),
+    //         dueDate: dateRule.optional(),
+    //         sourceApp: z.string()
+    //     },
+    //     async ({ ownerId, title, dueDate, sourceApp }) => {
+    //         if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
+    //         return ok({ taskId: nextId("task"), ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
+    //     }
+    // );
+    // ===== TOOL 2: create_task =====
+server.tool(
+    "create_task",
+    "Creates a task for an owner. Title 5-300 characters. Due date must be a working day.",
+    {
+        ownerId: z.string(),
+        title: z.string().min(5).max(300),
+        dueDate: dateRule.optional(),
+        sourceApp: z.string()
+    },
+    async ({ ownerId, title, dueDate, sourceApp }) => {
+        if (!EMPLOYEES[ownerId]) return fail("NOT_FOUND", "Owner not found");
+        if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
+        try {
+            const base = process.env.MEETING_APP_URL || "http://localhost:4005/odata/v4/meeting";
+            const res = await fetch(`${base}/Tasks`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title, ownerId, dueDate: dueDate || null, sourceApp })
+            });
+            if (!res.ok) {
+                console.error("Tasks service error:", res.status, await res.text());
+                return fail("TASK_SAVE_FAILED", `Tasks service returned ${res.status}`);
+            }
+            const task = await res.json();
+            return ok({ taskId: task.ID, ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
+        } catch (error) {
+            console.error("Tasks service unreachable:", error);
+            return fail("TASK_SERVICE_UNAVAILABLE", "Could not reach the Tasks service");
         }
-    );
+    }
+);
 
     // ===== TOOL 3: create_event =====
     server.tool(
@@ -83,7 +168,7 @@ function createServer() {
         "Books a calendar event and invites the attendees.",
         {
             title: z.string().min(1),
-            attendees: z.array(z.string()).min(1),
+            attendees: z.array(z.string()).min(1), 
             start: z.string(),
             end: z.string()
         },
@@ -93,7 +178,7 @@ function createServer() {
                 const calendar = getCalendar();
                 const timeZone = process.env.GOOGLE_TIMEZONE || "Asia/Kolkata";
                 const result = await calendar.events.insert({
-                    calendarId: "primary",
+                    calendarId : "primary",
                     sendUpdates: "all",
                     requestBody: {
                         summary: title,
@@ -118,7 +203,29 @@ function createServer() {
     );
 
     // ===== TOOL 4: find_free_slots =====
-    server.tool(
+    // server.tool(
+    //     "find_free_slots",
+    //     "Finds free time slots for 1 to 5 people within a date range of up to 14 days.",
+    //     {
+    //         attendees: z.array(z.string()).min(1).max(5),
+    //         from: dateRule,
+    //         to: dateRule,
+    //         durationMin: z.number().int().positive()
+    //     },
+    //     async ({ attendees, from, to, durationMin }) => {
+    //         if (from > to || daysBetween(from, to) > 14) return fail("INVALID_RANGE", "range must be 14 days or less, and from <= to");
+    //         const slots = [];
+    //         for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
+    //             const d = new Date(new Date(from + "T00:00:00Z").getTime() + i * 86400000).toISOString().slice(0, 10);
+    //             if (isWeekend(d)) continue;
+    //             const endHour = 10 + Math.ceil(durationMin / 60);
+    //             slots.push({ start: `${d}T10:00:00+05:30`, end: `${d}T${String(endHour).padStart(2, "0")}:00:00+05:30` });
+    //         }
+    //         if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
+    //         return ok({ attendees, slots });
+    //     }
+    // );
+        server.tool(
         "find_free_slots",
         "Finds free time slots for 1 to 5 people within a date range of up to 14 days.",
         {
@@ -129,15 +236,53 @@ function createServer() {
         },
         async ({ attendees, from, to, durationMin }) => {
             if (from > to || daysBetween(from, to) > 14) return fail("INVALID_RANGE", "range must be 14 days or less, and from <= to");
-            const slots = [];
-            for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
-                const d = new Date(new Date(from + "T00:00:00Z").getTime() + i * 86400000).toISOString().slice(0, 10);
-                if (isWeekend(d)) continue;
-                const endHour = 10 + Math.ceil(durationMin / 60);
-                slots.push({ start: `${d}T10:00:00+05:30`, end: `${d}T${String(endHour).padStart(2, "0")}:00:00+05:30` });
+            try {
+                const calendar = getCalendar();
+                const MIN = 60000, DAY = 86400000, BUFFER = 15 * MIN;
+                const timeMin = new Date(`${from}T00:00:00+05:30`);
+                const timeMax = new Date(new Date(`${to}T00:00:00+05:30`).getTime() + DAY);
+
+                const res = await calendar.freebusy.query({              // asks Google when each person is busy
+                    requestBody: {
+                        timeMin: timeMin.toISOString(),
+                        timeMax: timeMax.toISOString(),
+                        timeZone: "Asia/Kolkata",
+                        items: attendees.map((id) => ({ id }))
+                    }
+                });
+                const cals = res.data.calendars || {};
+                const unreadable = attendees.filter((a) => !cals[a] || (cals[a].errors && cals[a].errors.length));
+                if (unreadable.length) return fail("CALENDAR_NOT_READABLE", `Cannot read free/busy for: ${unreadable.join(", ")}`);
+
+                const busy = attendees.flatMap((a) =>                     // everyone's busy times, widened by the 15 min buffer
+                    cals[a].busy.map((b) => [new Date(b.start).getTime() - BUFFER, new Date(b.end).getTime() + BUFFER]));
+
+                const toIST = (ms) => new Date(ms + 330 * MIN).toISOString().slice(0, 19) + "+05:30";
+                const durMs = durationMin * MIN, now = Date.now();
+                const slots = [];
+
+                for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
+                    const d = new Date(new Date(from + "T00:00:00Z").getTime() + i * DAY).toISOString().slice(0, 10);
+                    if (isWeekend(d)) continue;                           // skip weekends
+                    const dayEnd = new Date(`${d}T18:00:00+05:30`).getTime();
+                    let s = new Date(`${d}T10:00:00+05:30`).getTime();    // working day starts at 10:00 IST
+                    while (s + durMs <= dayEnd && slots.length < 3) {
+                        const e = s + durMs;
+                        const clash = busy.some(([bs, be]) => s < be && e > bs);
+                        if (s >= now && !clash) {
+                            slots.push({ start: toIST(s), end: toIST(e) });
+                            s = e;                                        // next slot starts after this one
+                        } else {
+                            s += 15 * MIN;                                // try 15 minutes later
+                        }
+                    }
+                }
+                if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
+                return ok({ attendees, slots });
+            } catch (error) {
+                console.error("Google freebusy error:", error);
+                return fail("GOOGLE_ERROR", error.message || "Could not read the calendar");
             }
-            if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
-            return ok({ attendees, slots });
         }
     );
 
