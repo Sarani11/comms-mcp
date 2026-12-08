@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "render_template",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Shravani",
+  "description": "Fills a template's {{placeholders}} with the given values and returns the final subject and body. Fails with MISSING_VAR if a value is missing.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "templateId": { "type": "string", "maxLength": 40 },
+      "vars":       { "type": "string", "description": "JSON text of values, e.g. {\"name\":\"Ravi\"}" }
+    },
+    "required": ["templateId", "vars"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "subject": { "type": "string" },
+      "body":    { "type": "string" }
+    },
+    "required": ["subject", "body"]
+  },
+  "errors": ["TEMPLATE_NOT_FOUND", "INVALID_INPUT", "MISSING_VAR"]
+}

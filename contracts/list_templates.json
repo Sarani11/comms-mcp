@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "list_templates",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Shravani",
+  "description": "Lists active HR email templates (seeded from CSV). Optionally filter by type or clientId.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "type":     { "type": "string", "maxLength": 20 },
+      "clientId": { "type": "string", "maxLength": 40 }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "value": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "templateId":   { "type": "string" },
+            "type":         { "type": "string" },
+            "clientId":     { "type": ["string", "null"] },
+            "language":     { "type": "string" },
+            "subject":      { "type": "string" },
+            "body":         { "type": "string" },
+            "placeholders": { "type": ["string", "null"] },
+            "active":       { "type": "boolean" }
+          },
+          "required": ["templateId", "type", "subject", "body", "active"]
+        }
+      }
+    },
+    "required": ["value"]
+  },
+  "errors": ["INVALID_INPUT"]
+}
