@@ -1,8 +1,10 @@
+const cds = require('@sap/cds');
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { z } = require("zod");
 const { google } = require("googleapis");
 const EMPLOYEES = require("./employees"); //hardcoded employee data for testing
+const registerEmailTools = require("./email-tools");
 
 // Builds a Google Calendar client using the credentials stored in environment variables
 const getCalendar = () => {
@@ -42,7 +44,7 @@ const nextId = (prefix) => `${prefix}-${++counter}`;
 // ---------- 4. THE SERVER WITH YOUR 5 TOOLS ----------
 function createServer() {
     const server = new McpServer({ name: "comms-mcp", version: "1.0.0" });
-
+        registerEmailTools(server);
     // ===== TOOL 1: block_out_of_office =====
     // server.tool(
     //     "block_out_of_office",

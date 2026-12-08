@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "create_draft",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Shravani",
+  "description": "Creates an email draft. Never sends. Recipients must be in the allowed test domains, and the subject and body must have no unfilled {{placeholders}}.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "to":        { "type": "string", "minLength": 1, "maxLength": 1000 },
+      "cc":        { "type": "string", "maxLength": 1000 },
+      "subject":   { "type": "string", "minLength": 1, "maxLength": 150 },
+      "body":      { "type": "string", "minLength": 1, "maxLength": 10000 },
+      "sourceApp": { "type": "string", "maxLength": 40 }
+    },
+    "required": ["to", "subject", "body"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "draftId": { "type": "string", "format": "uuid" },
+      "status":  { "type": "string", "enum": ["Draft"] }
+    },
+    "required": ["draftId", "status"]
+  },
+  "errors": ["EMAIL_DOMAIN_BLOCKED", "INVALID_INPUT", "Unfilled placeholder"]
+}
