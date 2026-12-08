@@ -44,26 +44,9 @@ const nextId = (prefix) => `${prefix}-${++counter}`;
 // ---------- 4. THE SERVER WITH YOUR 5 TOOLS ----------
 function createServer() {
     const server = new McpServer({ name: "comms-mcp", version: "1.0.0" });
-        registerEmailTools(server);
-    // ===== TOOL 1: block_out_of_office =====
-    // server.tool(
-    //     "block_out_of_office",
-    //     "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.",
-    //     {
-    //         employeeId: z.string(),
-    //         from: dateRule,
-    //         to: dateRule,
-    //         reason: z.string().max(250).optional()
-    //     },
-    //     async ({ employeeId, from, to }) => {
-    //         if (from > to) return fail("INVALID_RANGE", "from must be on or before to");
-    //         const key = `${employeeId}|${from}|${to}`;
-    //         const existed = blocks.has(key);
-    //         if (!existed) blocks.set(key, nextId("block"));
-    //         return ok({ blockId: blocks.get(key), employeeId, from, to, created: !existed });
-    //     }
-    // );
-       server.tool(
+
+   
+    server.tool(
     "block_out_of_office",
     "Blocks an employee's dates as busy (Out of office). Same employee and dates twice = one block.",
     {
@@ -116,22 +99,7 @@ function createServer() {
     }
 );
 
-    // ===== TOOL 2: create_task =====
-    // server.tool(
-    //     "create_task",
-    //     "Creates a task for an owner. Title 5-300 characters. Due date must be a working day.",
-    //     {
-    //         ownerId: z.string(),
-    //         title: z.string().min(5).max(300),
-    //         dueDate: dateRule.optional(),
-    //         sourceApp: z.string()
-    //     },
-    //     async ({ ownerId, title, dueDate, sourceApp }) => {
-    //         if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
-    //         return ok({ taskId: nextId("task"), ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
-    //     }
-    // );
-    // ===== TOOL 2: create_task =====
+    
 server.tool(
     "create_task",
     "Creates a task for an owner. Title 5-300 characters. Due date must be a working day.",
@@ -288,23 +256,73 @@ server.tool(
         }
     );
 
-    // ===== TOOL 5: schedule_reminder =====
-    server.tool(
-        "schedule_reminder",
-        "Schedules a reminder for an employee. The time must be in the future.",
-        {
-            employeeId: z.string(),
-            type: z.string(),
-            at: z.string()
-        },
-        async ({ employeeId, type, at }) => {
-            if (new Date(at) <= new Date()) return fail("INVALID_INPUT", "at must be in the future");
-            return ok({ reminderId: nextId("reminder"), employeeId, type, at });
-        }
-    );
+// ===== TOOL 5: schedule_reminder =====
+server.tool(
+    "schedule_reminder",
+    "Schedules a reminder for an employee as a timed calendar event with a popup. The time must be in the future.",
+    {
+        employeeId: z.string(),
+        type: z.string().min(1),
+        at: z.string()
+    },
+    async ({ employeeId, type, at }) => {
+        const when = new Date(at);
+        if (isNaN(when)) return fail("INVALID_INPUT", "at must be a valid date-time");
+        if (when <= new Date()) return fail("INVALID_INPUT", "at must be in the future");
+        const person = EMPLOYEES[employeeId];
+        if (!person) return fail("NOT_FOUND", "Employee not found");
+        const calendarId = person.email;
+        try {
+            const calendar = getCalendar();
+            const key = `${employeeId}_${type}_${when.toISOString()}`;
 
+            // Same employee, type and time twice = one reminder
+            const existing = await calendar.events.list({
+                calendarId,
+                privateExtendedProperty: `reminderKey=${key}`,
+                maxResults: 1
+            });
+            if (existing.data.items && existing.data.items.length > 0) {
+                return ok({ reminderId: existing.data.items[0].id, employeeId, type, at });
+            }
+
+            const timeZone = process.env.GOOGLE_TIMEZONE || "Asia/Kolkata";
+            const end = new Date(when.getTime() + 15 * 60000);
+                        // Refuse if the employee is out of office on that day
+            const day = new Date(when.getTime() + 330 * 60000).toISOString().slice(0, 10);   // the date in IST
+            const dayStart = new Date(`${day}T00:00:00+05:30`);
+            const dayEnd = new Date(dayStart.getTime() + 86400000);
+            const ooo = await calendar.events.list({
+                calendarId,
+                timeMin: dayStart.toISOString(),
+                timeMax: dayEnd.toISOString(),
+                singleEvents: true,
+                maxResults: 50
+            });
+            const isOut = (ooo.data.items || []).some((e) =>
+                e.summary === "Out of office" ||
+                (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.oooKey));
+            if (isOut) return fail("INVALID_INPUT", "Employee is out of office on that date");
+            const result = await calendar.events.insert({
+                calendarId,
+                requestBody: {
+                    summary: `Reminder: ${type}`,
+                    start: { dateTime: when.toISOString(), timeZone },
+                    end: { dateTime: end.toISOString(), timeZone },
+                    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 0 }] },
+                    extendedProperties: { private: { reminderKey: key } }
+                }
+            });
+            return ok({ reminderId: result.data.id, employeeId, type, at });
+        } catch (error) {
+            console.error("Google Calendar error:", error);
+            return fail("GOOGLE_ERROR", error.message || "Could not schedule the reminder");
+        }
+    }
+);
     return server;
 }
+
 
 // ---------- 5. WEB ADDRESSES ----------
 cds.on("bootstrap", (app) => {
