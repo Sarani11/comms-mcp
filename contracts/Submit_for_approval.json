@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "submit_for_approval",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Shravani",
+  "description": "Submits a draft for HR approval. The agent cannot approve it; a human approves in the Inbox app.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "draftId":    { "type": "string", "format": "uuid" },
+      "approverId": { "type": "string", "maxLength": 100 }
+    },
+    "required": ["draftId"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "status": { "type": "string", "enum": ["Submitted"] }
+    },
+    "required": ["status"]
+  },
+  "errors": ["DRAFT_NOT_FOUND", "INVALID_STATE"]
+}

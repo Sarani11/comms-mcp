@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "send_email",
+  "version": "1.0.0",
+  "server": "comms-mcp",
+  "owner": "Shravani",
+  "description": "Sends an approved draft. Refuses any draft that is not Approved (NOT_APPROVED). The mock logs instead of sending; the real version uses the Gmail API.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "draftId": { "type": "string", "format": "uuid" }
+    },
+    "required": ["draftId"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "status":    { "type": "string", "enum": ["Sent", "MockSent"] },
+      "messageId": { "type": "string" }
+    },
+    "required": ["status", "messageId"]
+  },
+  "errors": ["NOT_APPROVED", "DRAFT_NOT_FOUND", "DUPLICATE", "RATE_LIMITED", "GMAIL_ERROR"]
+}

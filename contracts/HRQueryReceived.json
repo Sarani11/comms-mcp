@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "HRQueryReceived",
+  "description": "Proposed event: an HR query arrived. Producer: Email Automation. Consumer: Policy app.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "emailId", "sender", "subject", "body", "receivedAt"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "traceId": { "type": "string" },
+    "emailId": { "type": "string", "description": "Gmail message id" },
+    "sender": { "type": "string", "format": "email" },
+    "subject": { "type": "string" },
+    "body": { "type": "string", "description": "Plain text, personal data removed" },
+    "receivedAt": { "type": "string", "format": "date-time" },
+    "category": { "enum": ["Urgent", "Needs reply", "FYI", "Spam", "Needs review"] },
+    "queue": { "type": "string" }
+  }
+}
