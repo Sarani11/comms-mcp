@@ -1,15 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "list_templates",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Lists active HR email templates (seeded from CSV). Optionally filter by type or clientId.",
+  "description": "Lists the kinds of mail the AI can write (leave, payslip, welcome and so on). Each item has a templateId, a type and a one-line description of what the mail does. It contains no email text. Optionally filter by type. Send emailId (a saved inbox mail) or request (plain words) and the best match is marked recommended:true and listed first.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "type":     { "type": "string", "maxLength": 20 },
-      "clientId": { "type": "string", "maxLength": 40 }
+      "type":    { "type": "string", "enum": ["leave", "payroll", "policy", "onboarding", "welcome", "standard", "client", "general"] },
+      "emailId": { "type": "string", "format": "uuid", "description": "ID of a mail saved by the HR inbox agent. Not an email address." },
+      "request": { "type": "string", "minLength": 1, "maxLength": 1000, "description": "Plain words, e.g. tell the employee we received the payslip request." }
     },
     "additionalProperties": false
   },
@@ -21,20 +22,16 @@
         "items": {
           "type": "object",
           "properties": {
-            "templateId":   { "type": "string" },
-            "type":         { "type": "string" },
-            "clientId":     { "type": ["string", "null"] },
-            "language":     { "type": "string" },
-            "subject":      { "type": "string" },
-            "body":         { "type": "string" },
-            "placeholders": { "type": ["string", "null"] },
-            "active":       { "type": "boolean" }
+            "templateId":  { "type": "string" },
+            "type":        { "type": "string" },
+            "description": { "type": "string" },
+            "recommended": { "type": "boolean" }
           },
-          "required": ["templateId", "type", "subject", "body", "active"]
+          "required": ["templateId", "type", "description", "recommended"]
         }
       }
     },
     "required": ["value"]
   },
-  "errors": ["INVALID_INPUT"]
+  "errors": ["INVALID_INPUT", "EMAIL_NOT_FOUND"]
 }

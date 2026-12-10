@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "submit_for_approval",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Submits a draft for HR approval. The agent cannot approve it; a human approves in the Inbox app.",
+  "description": "Submits a draft for HR approval. Only a draft with status Draft can be submitted. If approverId is empty, the default HR approver is used. You can skip this tool by sending autoSubmit:true to create_draft. The agent cannot approve it; a human approves in the Inbox app.",
   "inputSchema": {
     "type": "object",
     "properties": {
