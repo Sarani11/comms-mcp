@@ -1,26 +1,39 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "render_template",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Fills a template's {{placeholders}} with the given values and returns the final subject and body. Fails with MISSING_VAR if a value is missing.",
+  "description": "Returns a preview of a mail of the given kind (templateId from list_templates). The AI writes the subject and body using only the details given in vars (JSON text) or read from a saved inbox mail (emailId). Nothing is saved or sent. The wording can differ slightly each time.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "templateId": { "type": "string", "maxLength": 40 },
-      "vars":       { "type": "string", "description": "JSON text of values, e.g. {\"name\":\"Ravi\"}" }
+      "templateId": { "type": "string", "maxLength": 60, "description": "Kind of mail, e.g. LEAVE_APPROVED. Copy it exactly from list_templates." },
+      "vars":       { "type": "string", "maxLength": 5000, "description": "JSON text of the only details the AI may use, e.g. {\"employeeName\":\"Ravi\",\"fromDate\":\"14 Dec 2026\"}" },
+      "emailId":    { "type": "string", "format": "uuid", "description": "ID of a mail saved by the HR inbox agent. Not an email address." }
     },
-    "required": ["templateId", "vars"],
+    "required": ["templateId"],
+    "anyOf": [
+      { "required": ["vars"] },
+      { "required": ["emailId"] }
+    ],
     "additionalProperties": false
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "subject": { "type": "string" },
-      "body":    { "type": "string" }
+      "templateId": { "type": "string" },
+      "subject":    { "type": "string" },
+      "body":       { "type": "string" }
     },
     "required": ["subject", "body"]
   },
-  "errors": ["TEMPLATE_NOT_FOUND", "INVALID_INPUT", "MISSING_VAR"]
+  "errors": [
+    "TEMPLATE_NOT_FOUND",
+    "INVALID_INPUT",
+    "EMAIL_NOT_FOUND",
+    "NO_EMAIL_AVAILABLE",
+    "AI_FAILED",
+    "AI_UNAVAILABLE"
+  ]
 }

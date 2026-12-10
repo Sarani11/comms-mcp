@@ -1,29 +1,48 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "create_draft",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Creates an email draft. Never sends. Recipients must be in the allowed test domains, and the subject and body must have no unfilled {{placeholders}}.",
+  "description": "Creates an email draft. Never sends. Send emailId (reply to a saved mail), or to + request (the AI writes a new mail), or to + subject + body (your own text). Recipients must be in the allowed test domains, and the subject and body must have no unfilled {{placeholders}}. With autoSubmit the draft goes straight to HR for approval.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "to":        { "type": "string", "minLength": 1, "maxLength": 1000 },
-      "cc":        { "type": "string", "maxLength": 1000 },
-      "subject":   { "type": "string", "minLength": 1, "maxLength": 150 },
-      "body":      { "type": "string", "minLength": 1, "maxLength": 10000 },
-      "sourceApp": { "type": "string", "maxLength": 40 }
+      "emailId":    { "type": "string", "format": "uuid", "description": "ID of a mail saved by the HR inbox agent. The AI writes the reply to its sender, inside the same conversation." },
+      "templateId": { "type": "string", "maxLength": 60, "description": "Kind of mail, from list_templates. The AI chooses one if empty." },
+      "request":    { "type": "string", "minLength": 1, "maxLength": 1000, "description": "Plain words for the AI, e.g. Tell Ravi his casual leave on 14 Dec 2026 is approved." },
+      "facts":      { "type": "string", "maxLength": 5000, "description": "JSON text of the only details the AI may use, e.g. {\"fromDate\":\"14 Dec 2026\"}." },
+      "tone":       { "type": "string", "enum": ["professional", "formal", "friendly", "concise"] },
+      "to":         { "type": "string", "minLength": 1, "maxLength": 1000 },
+      "cc":         { "type": "string", "maxLength": 1000 },
+      "subject":    { "type": "string", "minLength": 1, "maxLength": 150 },
+      "body":       { "type": "string", "minLength": 1, "maxLength": 10000 },
+      "autoSubmit": { "type": "boolean", "description": "true = submit to HR for approval right away." },
+      "approverId": { "type": "string", "maxLength": 100, "description": "Who should approve. Used with autoSubmit." },
+      "sourceApp":  { "type": "string", "maxLength": 40 }
     },
-    "required": ["to", "subject", "body"],
+    "anyOf": [
+      { "required": ["emailId"] },
+      { "required": ["to", "request"] },
+      { "required": ["to", "subject", "body"] }
+    ],
     "additionalProperties": false
   },
   "outputSchema": {
     "type": "object",
     "properties": {
       "draftId": { "type": "string", "format": "uuid" },
-      "status":  { "type": "string", "enum": ["Draft"] }
+      "status":  { "type": "string", "enum": ["Draft", "Submitted"] }
     },
     "required": ["draftId", "status"]
   },
-  "errors": ["EMAIL_DOMAIN_BLOCKED", "INVALID_INPUT", "Unfilled placeholder"]
+  "errors": [
+    "EMAIL_DOMAIN_BLOCKED",
+    "INVALID_INPUT",
+    "Unfilled placeholder",
+    "EMAIL_NOT_FOUND",
+    "TEMPLATE_NOT_FOUND",
+    "AI_FAILED",
+    "AI_UNAVAILABLE"
+  ]
 }
