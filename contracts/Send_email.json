@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "send_email",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Sends an approved draft. Refuses any draft that is not Approved (NOT_APPROVED). The mock logs instead of sending; the real version uses the Gmail API.",
+  "description": "Sends an approved draft. Refuses any draft that is not Approved (NOT_APPROVED). If the draft was made from a saved inbox mail, the email goes out as a reply inside the employee's original conversation. In mock mode nothing is emailed: status is Sent and messageId starts with MOCK-. If Gmail fails, the call does not error: status is Retrying (it tries again automatically) or Failed (it gave up), and messageId is null. Always check status.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -16,10 +16,16 @@
   "outputSchema": {
     "type": "object",
     "properties": {
-      "status":    { "type": "string", "enum": ["Sent", "MockSent"] },
-      "messageId": { "type": "string" }
+      "status":    { "type": "string", "enum": ["Sent", "Retrying", "Failed"] },
+      "messageId": { "type": ["string", "null"] }
     },
     "required": ["status", "messageId"]
   },
-  "errors": ["NOT_APPROVED", "DRAFT_NOT_FOUND", "DUPLICATE", "RATE_LIMITED", "GMAIL_ERROR"]
+  "errors": [
+    "NOT_APPROVED",
+    "DRAFT_NOT_FOUND",
+    "EMAIL_DOMAIN_BLOCKED",
+    "DUPLICATE",
+    "RATE_LIMITED"
+  ]
 }
