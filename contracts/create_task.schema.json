@@ -28,5 +28,5 @@
     },
     "required": ["taskId", "ownerId", "title", "sourceApp", "status"]
   },
-  "errors": ["NOT_FOUND", "INVALID_INPUT"]
+  "errors": ["NOT_FOUND", "INVALID_INPUT", "GOOGLE_ERROR"]
 }
