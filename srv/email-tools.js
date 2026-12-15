@@ -4,7 +4,7 @@
 require('dotenv').config();
 const { z } = require('zod');
 
-const CAP = process.env.CAP_URL || 'http://localhost:4005/odata/v4/mail';
+const CAP = process.env.CAP_URL || 'http://localhost:3005/odata/v4/mail';
 const DEFAULT_APPROVER = process.env.DEFAULT_APPROVER || 'HRAdmin';
 
 function logError(where, url, e) {
