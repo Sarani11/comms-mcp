@@ -34,5 +34,5 @@
     },
     "required": ["attendees", "slots"]
   },
-  "errors": ["INVALID_RANGE", "NO_SLOTS"]
+ "errors": ["INVALID_RANGE", "NO_SLOTS", "CALENDAR_NOT_READABLE", "GOOGLE_ERROR"]
 }

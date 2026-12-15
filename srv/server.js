@@ -112,16 +112,31 @@ server.tool(
     async ({ ownerId, title, dueDate, sourceApp }) => {
         if (!EMPLOYEES[ownerId]) return fail("NOT_FOUND", "Owner not found");
         if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
+        // CHANGE: meeting-to-action saves the task in its own Tasks table.
+        // Posting back to it while its Confirm request is still running locks the database (timeout).
+        if (sourceApp === "meeting-to-action") {
+            const taskId = require("crypto").randomUUID();
+            return ok({ taskId, ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
+        }
         try {
             const base = process.env.MEETING_APP_URL || "http://localhost:4005/odata/v4/meeting";
+            // CHANGE: log in to the meeting app (it has auth on), otherwise it returns 401
+            const user = process.env.MEETING_APP_USER || "sarani";
+            const pass = process.env.MEETING_APP_PASSWORD || "";
             const res = await fetch(`${base}/Tasks`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: "Basic " + Buffer.from(`${user}:${pass}`).toString("base64")
+                },
                 body: JSON.stringify({ title, ownerId, dueDate: dueDate || null, sourceApp })
             });
             if (!res.ok) {
                 console.error("Tasks service error:", res.status, await res.text());
-                return fail("TASK_SAVE_FAILED", `Tasks service returned ${res.status}`);
+                // CHANGE: say what the status means, so the warning in the app is clear
+                const hint = res.status === 401 ? " (login failed: check MEETING_APP_USER / MEETING_APP_PASSWORD)"
+                    : res.status === 403 ? ` (user ${user} is not allowed to create Tasks)` : "";
+                return fail("TASK_SAVE_FAILED", `Tasks service returned ${res.status}${hint}`);
             }
             const task = await res.json();
             return ok({ taskId: task.ID, ownerId, title, dueDate: dueDate || null, sourceApp, status: "Open" });
@@ -172,29 +187,7 @@ server.tool(
         }
     );
 
-    // ===== TOOL 4: find_free_slots =====
-    // server.tool(
-    //     "find_free_slots",
-    //     "Finds free time slots for 1 to 5 people within a date range of up to 14 days.",
-    //     {
-    //         attendees: z.array(z.string()).min(1).max(5),
-    //         from: dateRule,
-    //         to: dateRule,
-    //         durationMin: z.number().int().positive()
-    //     },
-    //     async ({ attendees, from, to, durationMin }) => {
-    //         if (from > to || daysBetween(from, to) > 14) return fail("INVALID_RANGE", "range must be 14 days or less, and from <= to");
-    //         const slots = [];
-    //         for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
-    //             const d = new Date(new Date(from + "T00:00:00Z").getTime() + i * 86400000).toISOString().slice(0, 10);
-    //             if (isWeekend(d)) continue;
-    //             const endHour = 10 + Math.ceil(durationMin / 60);
-    //             slots.push({ start: `${d}T10:00:00+05:30`, end: `${d}T${String(endHour).padStart(2, "0")}:00:00+05:30` });
-    //         }
-    //         if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
-    //         return ok({ attendees, slots });
-    //     }
-    // );
+   
         server.tool(
         "find_free_slots",
         "Finds free time slots for 1 to 5 people within a date range of up to 14 days.",
@@ -320,6 +313,7 @@ server.tool(
         }
     }
 );
+    registerEmailTools(server);
     return server;
 }
 

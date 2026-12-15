@@ -96,7 +96,7 @@ const { google } = require('googleapis'); // Google's official library for the G
 // Creates a Gmail client that logs in with your saved refresh token
 function gmailClient() { // used only when an email is sent
   const auth = new google.auth.OAuth2( // OAuth login object
-    process.env.GOOGLE_CLIENT_ID, // client id from .env
+    process.env.GOOGLE_CLIENT_ID , // client id from .env
     process.env.GOOGLE_CLIENT_SECRET, // client secret from .env
     'https://developers.google.com/oauthplayground' // the redirect address used when the token was created
   ); // end of OAuth object

@@ -27,5 +27,5 @@
     },
     "required": ["blockId", "employeeId", "from", "to", "created"]
   },
-  "errors": ["INVALID_RANGE", "INVALID_INPUT"]
+  "errors": ["INVALID_RANGE", "INVALID_INPUT","GOOGLE_ERROR"]
 }
