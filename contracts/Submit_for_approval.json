@@ -1,15 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "submit_for_approval",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Submits a draft for HR approval. Only a draft with status Draft can be submitted. If approverId is empty, the default HR approver is used. You can skip this tool by sending autoSubmit:true to create_draft. The agent cannot approve it; a human approves in the Inbox app.",
+  "description": "Submits a draft for HR approval. Only a draft with status Draft can be submitted. No tool can approve it: HR approves it on the machine where comms-mcp is running.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "draftId":    { "type": "string", "format": "uuid" },
-      "approverId": { "type": "string", "maxLength": 100 }
+      "draftId": { "type": "string", "format": "uuid" }
     },
     "required": ["draftId"],
     "additionalProperties": false
@@ -17,9 +16,10 @@
   "outputSchema": {
     "type": "object",
     "properties": {
-      "status": { "type": "string", "enum": ["Submitted"] }
+      "draftId": { "type": "string", "format": "uuid" },
+      "status":  { "type": "string", "enum": ["Submitted"] }
     },
-    "required": ["status"]
+    "required": ["draftId", "status"]
   },
-  "errors": ["DRAFT_NOT_FOUND", "INVALID_STATE"]
+  "errors": ["INVALID_STATE", "TOOL_FAILED"]
 }

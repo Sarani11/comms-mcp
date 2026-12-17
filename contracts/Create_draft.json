@@ -1,48 +1,46 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "create_draft",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Creates an email draft. Never sends. Send emailId (reply to a saved mail), or to + request (the AI writes a new mail), or to + subject + body (your own text). Recipients must be in the allowed test domains, and the subject and body must have no unfilled {{placeholders}}. With autoSubmit the draft goes straight to HR for approval.",
+  "description": "Creates and saves an email draft. Never sends. Send to with request or facts (the AI writes the mail), or to with subject and body (your own text). The recipients must be in the allowed domains. The CAP app is not needed.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "emailId":    { "type": "string", "format": "uuid", "description": "ID of a mail saved by the HR inbox agent. The AI writes the reply to its sender, inside the same conversation." },
-      "templateId": { "type": "string", "maxLength": 60, "description": "Kind of mail, from list_templates. The AI chooses one if empty." },
-      "request":    { "type": "string", "minLength": 1, "maxLength": 1000, "description": "Plain words for the AI, e.g. Tell Ravi his casual leave on 14 Dec 2026 is approved." },
-      "facts":      { "type": "string", "maxLength": 5000, "description": "JSON text of the only details the AI may use, e.g. {\"fromDate\":\"14 Dec 2026\"}." },
+      "to":         { "type": "string", "format": "email", "description": "One receiver address." },
+      "cc":         { "type": "string", "format": "email", "description": "One CC address." },
+      "templateId": { "type": "string", "description": "Kind of mail, from list_templates." },
+      "request":    { "type": "string", "description": "What the mail should say, in plain words." },
+      "facts":      { "type": "string", "description": "Details in plain text, e.g. Name Ravi, date 20 December" },
       "tone":       { "type": "string", "enum": ["professional", "formal", "friendly", "concise"] },
-      "to":         { "type": "string", "minLength": 1, "maxLength": 1000 },
-      "cc":         { "type": "string", "maxLength": 1000 },
-      "subject":    { "type": "string", "minLength": 1, "maxLength": 150 },
-      "body":       { "type": "string", "minLength": 1, "maxLength": 10000 },
-      "autoSubmit": { "type": "boolean", "description": "true = submit to HR for approval right away." },
-      "approverId": { "type": "string", "maxLength": 100, "description": "Who should approve. Used with autoSubmit." },
-      "sourceApp":  { "type": "string", "maxLength": 40 }
+      "subject":    { "type": "string" },
+      "body":       { "type": "string" },
+      "threadId":   { "type": "string", "description": "Gmail conversation ID, for replies." },
+      "inReplyTo":  { "type": "string", "description": "Message ID of the mail being replied to." }
     },
+    "required": ["to"],
     "anyOf": [
-      { "required": ["emailId"] },
-      { "required": ["to", "request"] },
-      { "required": ["to", "subject", "body"] }
+      { "required": ["request"] },
+      { "required": ["facts"] },
+      { "required": ["subject", "body"] }
     ],
     "additionalProperties": false
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "draftId": { "type": "string", "format": "uuid" },
-      "status":  { "type": "string", "enum": ["Draft", "Submitted"] }
+      "draftId":   { "type": "string", "format": "uuid" },
+      "to":        { "type": "string" },
+      "cc":        { "type": "string" },
+      "threadId":  { "type": "string" },
+      "inReplyTo": { "type": "string" },
+      "subject":   { "type": "string" },
+      "body":      { "type": "string" },
+      "warning":   { "type": "string" },
+      "status":    { "type": "string", "enum": ["Draft"] }
     },
-    "required": ["draftId", "status"]
+    "required": ["draftId", "to", "subject", "body", "status"]
   },
-  "errors": [
-    "EMAIL_DOMAIN_BLOCKED",
-    "INVALID_INPUT",
-    "Unfilled placeholder",
-    "EMAIL_NOT_FOUND",
-    "TEMPLATE_NOT_FOUND",
-    "AI_FAILED",
-    "AI_UNAVAILABLE"
-  ]
+  "errors": ["EMAIL_DOMAIN_BLOCKED", "INVALID_INPUT", "TOOL_FAILED"]
 }
