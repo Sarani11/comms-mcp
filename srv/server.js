@@ -111,7 +111,9 @@ function createServer() {
             sourceApp: z.string()
         },
         async ({ ownerId, title, dueDate, sourceApp }) => {
-            if (!EMPLOYEES[ownerId]) return fail("NOT_FOUND", "Owner not found");
+            // if (!EMPLOYEES[ownerId]) return fail("NOT_FOUND", "Owner not found");
+            if (!ownerId || !ownerId.trim()) return fail("INVALID_INPUT", "ownerId is required");
+
             if (dueDate && isWeekend(dueDate)) return fail("INVALID_INPUT", "dueDate must be a working day");
             // CHANGE: meeting-to-action saves the task in its own Tasks table.
             // Posting back to it while its Confirm request is still running locks the database (timeout).
