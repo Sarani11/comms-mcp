@@ -108,3 +108,18 @@ module.exports = function registerEmailTools(server) {
     return ok({ draftId, status: 'Sent' });
   }));
 };
+// HR approval, called by CAP after HR clicks Approve in Fiori (not an MCP tool)
+require('@sap/cds').on('bootstrap', (app) => {
+  app.post('/approve', require('express').json(), (req, res) => {
+    const key = process.env.APPROVE_KEY;
+    if (!key || req.get('x-approve-key') !== key) return res.status(403).send('Not allowed');
+
+    const { draftId } = req.body || {};
+    const drafts = load();
+    if (drafts[draftId]?.status !== 'Submitted') return res.status(400).send('No submitted draft with that ID');
+
+    drafts[draftId].status = 'Approved';
+    save(drafts);
+    res.send('Approved');
+  });
+});
