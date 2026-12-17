@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "send_email",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "server": "comms-mcp",
   "owner": "Shravani",
-  "description": "Sends an approved draft through Gmail. Refuses any draft that is not Approved (NOT_APPROVED). Every successful call sends a real mail; there is no mock mode. If the draft has a threadId and inReplyTo, it is sent as a reply in that conversation. The CAP app is not needed.",
+  "description": "Sends a submitted draft through Gmail. Refuses any draft that is not Submitted (NOT_APPROVED). This tool does not check HR approval: the calling app must get approval before calling it. Drafts are held in memory and are lost when comms-mcp restarts. Every successful call sends a real mail; there is no mock mode. If the draft has a threadId and inReplyTo, it is sent as a reply in that conversation.",
   "inputSchema": {
     "type": "object",
     "properties": {
