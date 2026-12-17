@@ -1,129 +1,110 @@
-// srv/email-tools.js
-// Email & Templates tools for comms-mcp (CommonJS). Every tool calls the CAP service, which is the only path to Gmail.
-
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { z } = require('zod');
+const { google } = require('googleapis');
 
-const CAP = process.env.CAP_URL || 'http://localhost:4005/odata/v4/mail';
-const DEFAULT_APPROVER = process.env.DEFAULT_APPROVER || 'HRAdmin';
-
-function logError(where, url, e) {
-  console.error(`[${where}] URL used:`, url);
-  console.error(`[${where}] message:`, e.message);
-  console.error(`[${where}] cause:`, e.cause);
-}
-
-async function callCap(action, body = {}) {
-  const res = await fetch(`${CAP}/${action}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const e = new Error(data?.error?.message || `HTTP ${res.status}`);
-    e.code = data?.error?.message || 'CAP_ERROR';
-    throw e;
-  }
-  delete data['@odata.context'];
-  return data;
-}
-
-const fail = (code, message) => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ code, message }) }] });
+// ---------- helpers ----------
+const FILE = path.join(__dirname, '..', 'data', 'drafts.json');
+const load = () => (fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {});
+const save = (d) => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(d, null, 2)); };
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
-const filled = (a) => Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined && v !== ''));
+const fail = (code, message) => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ code, message }) }] });
+const safe = (fn) => async (args) => { try { return await fn(args); } catch (e) { return fail('TOOL_FAILED', e.message); } };
+const oneLine = z.string().regex(/^[^\r\n]*$/);
+const allowed = (email) => (process.env.ALLOWED_EMAIL_DOMAINS || 'gmail.com')
+  .split(',').map((s) => s.trim().toLowerCase()).includes(email.split('@')[1].toLowerCase());
 
-const forward = (action, prepare = filled, shape = (d) => d) => async (args) => {
-  try {
-    return ok(shape(await callCap(action, prepare(args))));
-  } catch (e) {
-    logError(action, `${CAP}/${action}`, e);
-    if (e.code) return fail(e.code, e.message);
-    return fail('CAP_UNREACHABLE', `${e.message} ${e.cause?.code || ''}`.trim());
-  }
-};
+async function write({ templateId, request, facts, tone }) {
+  const p = await import('./prompts.mjs');
+  const input = JSON.stringify({ templateId, guide: p.TYPE_GUIDE?.[templateId], request, facts, tone, signature: p.SIGNATURE });
+  const system = `${typeof p.WRITER_PROMPT === 'string' ? p.WRITER_PROMPT : ''}\nRules: ${JSON.stringify(p.RULES)}\nUse only the facts given. Return JSON with "subject" and "body".`;
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+    body: JSON.stringify({ model: process.env.GROQ_MODEL, temperature: 0, response_format: { type: 'json_object' },
+      messages: [{ role: 'system', content: system }, { role: 'user', content: input }] })
+  });
+  if (!res.ok) throw new Error(`Groq returned ${res.status}`);
+  const d = JSON.parse((await res.json()).choices[0].message.content);
+  const invented = (`${d.subject} ${d.body}`.match(/\d+/g) || []).filter((n) => !input.includes(n));
+  return { subject: String(d.subject).replace(/[\r\n]+/g, ' '), body: String(d.body),
+    warning: invented.length ? `Check these numbers: ${invented.join(', ')}` : undefined };
+}
 
+// ---------- tools ----------
+//tool 1
 module.exports = function registerEmailTools(server) {
+  server.registerTool('list_templates', { description: 'List the mail types.', inputSchema: {} },
+    safe(async () => ok((await import('./prompts.mjs')).CATALOG)));
 
-  // Tool 1: list_templates. Step 1 of the flow: pick the mail type for an incoming mail.
-  server.registerTool(
-    'list_templates',
-    {
-      description: 'Step 1. List the mail types the AI can write. Give emailId (a saved mail) or request, and the AI marks the best match with recommended:true and lists it first.',
-      inputSchema: {
-        type: z.string().optional().describe('Only show this type, e.g. leave'),
-        emailId: z.string().optional().describe('ID of a saved mail. The best mail type for it is recommended'),
-        request: z.string().optional().describe('Plain words, e.g. tell the employee we received the payslip request')
-      }
-    },
-    forward('list_templates', filled, (d) => d.value || d)
-  );
+//tool 2
+  server.registerTool('render_template', {
+    description: 'Preview a mail. Nothing is saved.',
+    inputSchema: { templateId: z.string(), request: z.string().optional(), facts: z.string().optional(), tone: z.string().optional() }
+  }, safe(async (a) => ok(await write(a))));
 
-  // Tool 2: render_template. Step 2: preview the mail with details filled in. Nothing is saved.
-  server.registerTool(
-    'render_template',
-    {
-      description: 'Step 2. Preview the mail for a templateId. The AI fills in the details from the mail (emailId) and from vars (JSON facts). Nothing is saved.',
-      inputSchema: {
-        templateId: z.string().describe('Mail type id from list_templates, e.g. PAYSLIP_REQUEST'),
-        emailId: z.string().optional().describe('ID of a saved mail to read the details from'),
-        vars: z.string().optional().describe('JSON text of facts the AI may use, e.g. {"employeeName":"Ravi","fromDate":"10 Dec 2026"}')
-      }
-    },
-    async (args) => {
-      if (args.vars) {                                                               // only check JSON when facts were typed
-        let values;
-        try { values = JSON.parse(args.vars); } catch { return fail('INVALID_INPUT', 'vars must contain valid JSON'); }
-        if (values === null || typeof values !== 'object' || Array.isArray(values)) return fail('INVALID_INPUT', 'vars must contain a JSON object');
-      }
-      return forward('render_template')(args);
+  //tool 3
+  server.registerTool('create_draft', {
+    description: 'Write and save a draft in plain words. Nothing is sent.',
+    inputSchema: {
+      to: oneLine.email().describe('Receiver email, e.g. ravi@gmail.com'),
+      cc: oneLine.email().optional().describe('CC email, can be empty'),
+      templateId: z.string().optional().describe('Mail type from list_templates, can be empty'),
+      request: z.string().optional().describe('Plain words, e.g. Tell Ravi his casual leave is approved'),
+      facts: z.string().optional().describe('Plain text details, e.g. Name Ravi, date 20 December'),
+            tone: z.enum(['professional', 'formal', 'friendly', 'concise']).optional().describe('Choose a tone'),
+      subject: oneLine.optional().describe('Only if you write the mail yourself'),
+      body: z.string().optional().describe('Only if you write the mail yourself'),
+      threadId: z.string().optional().describe('Leave empty'),
+      inReplyTo: oneLine.optional().describe('Leave empty')
     }
-  );
+  }, safe(async (a) => {
+    if (!allowed(a.to) || (a.cc && !allowed(a.cc))) return fail('EMAIL_DOMAIN_BLOCKED', 'Domain not allowed');
+    if (!(a.subject && a.body) && !a.request && !a.facts) return fail('INVALID_INPUT', 'Type what the mail should say in request');
+    const text = a.subject && a.body ? { subject: a.subject, body: a.body } : await write(a);
+    const drafts = load();
+    const draftId = crypto.randomUUID();
+    drafts[draftId] = { to: a.to, cc: a.cc, threadId: a.threadId, inReplyTo: a.inReplyTo, ...text, status: 'Draft' };
+    save(drafts);
+    return ok({ draftId, ...drafts[draftId] });
+  }));
 
-  // Tool 3: create_draft. Step 3: the AI writes the draft and can send it to HR.
-  server.registerTool(
-    'create_draft',
-    {
-      description: 'Step 3. The AI writes a draft reply to a saved mail (emailId), or from request + to. Set autoSubmit:true to send it to HR for approval at once. Nothing is sent until HR approves.',
-      inputSchema: {
-        emailId: z.string().optional().describe('ID of a saved mail. The reply goes to its sender, in the same conversation'),
-        templateId: z.string().optional().describe('Mail type. The AI chooses one if empty'),
-        request: z.string().optional().describe('Plain words, e.g. tell Ravi his casual leave is approved'),
-        facts: z.string().optional().describe('JSON text of the only details the AI may use, e.g. {"fromDate":"10 Dec 2026"}'),
-        tone: z.enum(['professional', 'formal', 'friendly', 'concise']).optional().describe('Writing tone'),
-        autoSubmit: z.boolean().optional().describe('true = submit to HR for approval right away'),
-        approverId: z.string().optional().describe('Who should approve, used with autoSubmit'),
-        to: z.string().optional().describe('Recipient (not needed with emailId)'),
-        cc: z.string().optional().describe('CC address'),
-        subject: z.string().optional().describe('Only when you write the mail yourself'),
-        body: z.string().optional().describe('Only when you write the mail yourself'),
-        sourceApp: z.string().optional().describe('Calling application, e.g. postman')
-      }
-    },
-    forward('create_draft')
-  );
+  //tool 4
+  server.registerTool('submit_for_approval', { description: 'Send a draft to HR for approval.', inputSchema: { draftId: z.string() } },
+    safe(async ({ draftId }) => {
+      const drafts = load();
+      if (drafts[draftId]?.status !== 'Draft') return fail('INVALID_STATE', 'Only a Draft can be submitted');
+      drafts[draftId].status = 'Submitted';
+      save(drafts);
+      return ok({ draftId, status: 'Submitted' });
+    }));
 
-  // Tool 4: submit_for_approval. Needed only for drafts made without autoSubmit.
-  server.registerTool(
-    'submit_for_approval',
-    {
-      description: 'Step 4. Send a draft to HR for approval. Only drafts with status Draft can be submitted. Not needed when create_draft used autoSubmit.',
-      inputSchema: {
-        draftId: z.string().describe('Draft ID returned by create_draft'),
-        approverId: z.string().optional().describe('Who should approve the draft')
-      }
-    },
-    forward('submit_for_approval', (a) => ({ draftId: a.draftId, approverId: a.approverId || DEFAULT_APPROVER }))
-  );
-
-  // Tool 5: send_email. Step 5: after HR approval, sends the reply in the original conversation.
-  server.registerTool(
-    'send_email',
-    {
-      description: 'Step 5. Send an approved draft as a reply in the employee\'s original conversation. Drafts that are not approved, or were already sent, are refused.',
-      inputSchema: { draftId: z.string().describe('Draft ID to send') }
-    },
-    forward('send_email')
-  );
-
+    //tool 5
+     server.registerTool('send_email', {
+    description: 'Send a draft that HR approved.',
+    inputSchema: { draftId: z.string() }
+  }, safe(async ({ draftId }) => {
+    const drafts = load();
+    const d = drafts[draftId];
+    if (d?.status !== 'Approved') return fail('NOT_APPROVED', 'Draft is missing, not approved or already sent');
+    const auth = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
+    auth.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
+    const raw = Buffer.from([
+      `To: ${d.to}`,
+      d.cc ? `Cc: ${d.cc}` : null,
+      `Subject: =?UTF-8?B?${Buffer.from(d.subject).toString('base64')}?=`,
+      d.inReplyTo ? `In-Reply-To: ${d.inReplyTo}` : null,
+      d.inReplyTo ? `References: ${d.inReplyTo}` : null,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      '',
+      d.body
+    ].filter((l) => l !== null).join('\r\n')).toString('base64url');
+    await google.gmail({ version: 'v1', auth }).users.messages.send({ userId: 'me', requestBody: { raw, threadId: d.threadId } });
+    d.status = 'Sent';
+    save(drafts);
+    return ok({ draftId, status: 'Sent' });
+  }));
 };
