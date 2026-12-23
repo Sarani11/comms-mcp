@@ -213,26 +213,28 @@ function createServer() {
                         timeMin: timeMin.toISOString(),
                         timeMax: timeMax.toISOString(),
                         timeZone: "Asia/Kolkata",
-                        items: attendees.map((id) => ({ id }))
+                        items: [...new Set([...attendees, "primary"])].map((id) => ({ id }))
                     }
                 });
                 const cals = res.data.calendars || {};
+                console.log("[FREEBUSY]", JSON.stringify(Object.fromEntries(Object.entries(cals).map(([k, v]) => [k, v.busy]))));
                 const unreadable = attendees.filter((a) => !cals[a] || (cals[a].errors && cals[a].errors.length));
                 if (unreadable.length) return fail("CALENDAR_NOT_READABLE", `Cannot read free/busy for: ${unreadable.join(", ")}`);
 
-                const busy = attendees.flatMap((a) =>                     // everyone's busy times, widened by the 15 min buffer
-                    cals[a].busy.map((b) => [new Date(b.start).getTime() - BUFFER, new Date(b.end).getTime() + BUFFER]));
+                    const busy = Object.values(cals).flatMap((c) =>           // everyone's busy times (owners + primary calendar), widened by the 15 min buffer
+                        (c.busy || []).map((b) => [new Date(b.start).getTime() - BUFFER, new Date(b.end).getTime() + BUFFER]));
 
                 const toIST = (ms) => new Date(ms + 330 * MIN).toISOString().slice(0, 19) + "+05:30";
                 const durMs = durationMin * MIN, now = Date.now();
                 const slots = [];
 
-                for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
+                // for (let i = 0; i <= daysBetween(from, to) && slots.length < 3; i++) {
+                for (let i = 0; i <= daysBetween(from, to) && slots.length < 20; i++) {
                     const d = new Date(new Date(from + "T00:00:00Z").getTime() + i * DAY).toISOString().slice(0, 10);
                     if (isWeekend(d)) continue;                           // skip weekends
                     const dayEnd = new Date(`${d}T18:00:00+05:30`).getTime();
                     let s = new Date(`${d}T10:00:00+05:30`).getTime();    // working day starts at 10:00 IST
-                    while (s + durMs <= dayEnd && slots.length < 3) {
+                    while (s + durMs <= dayEnd && slots.length < 20) {
                         const e = s + durMs;
                         const clash = busy.some(([bs, be]) => s < be && e > bs);
                         if (s >= now && !clash) {
@@ -243,7 +245,26 @@ function createServer() {
                         }
                     }
                 }
-                if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
+                // if (slots.length === 0) return fail("NO_SLOTS", "no free slots in this range");
+                    if (slots.length === 0) {
+                    // Say who is out of office, so the caller can tell leave from a full calendar
+                    const ooo = [];
+                    for (const a of attendees) {
+                        try {
+                            const ev = await calendar.events.list({
+                                calendarId: a,
+                                timeMin: timeMin.toISOString(),
+                                timeMax: timeMax.toISOString(),
+                                singleEvents: true,
+                                maxResults: 50
+                            });
+                            const isOoo = (ev.data.items || []).some((e) =>
+                                e.summary === "Out of office" || e.eventType === "outOfOffice" || e.extendedProperties?.private?.oooKey);
+                            if (isOoo) ooo.push(a);
+                        } catch (err) { /* events not readable: skip */ }
+                    }
+                    return fail("NO_SLOTS", `no free slots in this range${ooo.length ? ` (out of office: ${ooo.join(", ")})` : ""}`);
+                }
                 return ok({ attendees, slots });
             } catch (error) {
                 console.error("Google freebusy error:", error);
@@ -256,18 +277,30 @@ function createServer() {
     server.tool(
         "schedule_reminder",
         "Schedules a reminder for an employee as a timed calendar event with a popup. The time must be in the future.",
+        // {
+        //     employeeId: z.string(),
+        //     type: z.string().min(1),
+        //     at: z.string()
+        // },
+        // async ({ employeeId, type, at }) => {
         {
             employeeId: z.string(),
             type: z.string().min(1),
-            at: z.string()
+            at: z.string(),
+            email: z.string().optional()
         },
-        async ({ employeeId, type, at }) => {
+        async ({ employeeId, type, at, email }) => {
             const when = new Date(at);
             if (isNaN(when)) return fail("INVALID_INPUT", "at must be a valid date-time");
             if (when <= new Date()) return fail("INVALID_INPUT", "at must be in the future");
-            const person = EMPLOYEES[employeeId];
-            if (!person) return fail("NOT_FOUND", "Employee not found");
-            const calendarId = person.email;
+            // const person = EMPLOYEES[employeeId];
+            // if (!person) return fail("NOT_FOUND", "Employee not found");
+            // const calendarId = person.email;
+            // try {
+            //     const calendar = getCalendar();
+            //     const key = `${employeeId}_${type}_${when.toISOString()}`;
+            const calendarId = email || EMPLOYEES?.[employeeId]?.email;
+            if (!calendarId) return fail("NOT_FOUND", "Employee email not provided");
             try {
                 const calendar = getCalendar();
                 const key = `${employeeId}_${type}_${when.toISOString()}`;
